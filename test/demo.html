@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heizplan-Karte Demo</title>
+<style>
+  /* demo.html?dark=1 = dunkel, ?user=1 = ohne Admin-Rechte */
+  body{margin:0;padding:8px;background:#f2f4f5;font-family:Roboto,system-ui,sans-serif}
+  body.dark{background:#111416;--primary-text-color:#e6eaec;--secondary-text-color:#9ba6ad;--divider-color:#343b40;
+    --card-background-color:#1c2023;--primary-color:#5cc0ea;--text-primary-color:#06202c}
+  heizplan-card{max-width:900px;margin:auto}
+</style>
+<body>
+<script type="module">
+  import "../dist/heizplan-card.js";
+  import { createHass, ROOMS } from "./mock-hass.js";
+  const query = new URLSearchParams(location.search);
+  const dark = query.has("dark");
+  document.body.classList.toggle("dark", dark);
+  const card = document.createElement("heizplan-card");
+  card.setConfig({ rooms: ROOMS });
+  document.body.append(card);
+  window.server = createHass({ admin: !query.has("user"), dark });
+  window.server.attach(card);
+  // ha-card gibt es nur in HA, hier reicht ein Rahmen
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("ha-card{background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#dde2e5);border-radius:12px}");
+  card.shadowRoot.adoptedStyleSheets = [sheet];
+</script>
+</body>
+</html>
