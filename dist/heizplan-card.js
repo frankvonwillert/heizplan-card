@@ -10,7 +10,7 @@
  * mit 7 Tagen (Index 0 = Montag), jeder Tag ein sortiertes Array {from, to, data?}.
  */
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 /* ------------------------------------------------------------------ 1. Logik */
 
@@ -268,6 +268,7 @@ p{margin:0}
 .switch span::after{content:"";display:block;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch[aria-checked=true] span{background:var(--hp-accent)}
 .switch[aria-checked=true] span::after{transform:translateX(20px)}
+.bar.paused{opacity:.35}
 .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:10px}
 .room{display:block;width:100%;text-align:left;padding:12px}
 .room strong{font-weight:600}
@@ -373,9 +374,10 @@ export class HeizplanCard extends HTMLElement {
         climate: r.climate || `climate.${r.id}`,
         valve: r.valve || `sensor.${r.id}_heizung`,
         overlay: r.overlay || `binary_sensor.${r.id}_overlay`,
+        dauerEco: r.eco_switch || `input_boolean.heizung_${r.id}_dauer_eco`,
       };
     });
-    this._watched = [this._away, ...this._rooms.flatMap((r) => [r.schedule, r.komfort, r.grund, r.climate, r.valve, r.overlay])];
+    this._watched = [this._away, ...this._rooms.flatMap((r) => [r.schedule, r.komfort, r.grund, r.climate, r.valve, r.overlay, r.dauerEco])];
     this._screen = { name: "rooms" };
     this._render();
   }
@@ -503,12 +505,18 @@ export class HeizplanCard extends HTMLElement {
     return overlay?.state === "on" && overlay.attributes.termination !== "TIMER";
   }
 
+  /** Dauer-Eco: die Automation hält den Raum auf Eco, solange der Schalter an ist. Der Plan bleibt erhalten. */
+  _isDauerEco(room) {
+    return this._state(room.dauerEco)?.state === "on";
+  }
+
   _status(room) {
     const climate = this._state(room.climate);
     const plan = this._state(room.schedule);
     const offline = !climate || climate.state === "unavailable";
     const away = this._state(this._away)?.state === "on";
     let mode = plan?.state === "on" ? "🔥 Komfort" : "🌙 Eco";
+    if (this._isDauerEco(room)) mode = "🌙 Dauer-Eco";
     if (away) mode = "✈️ abwesend";
     if (this._isManual(room)) mode = "✋ manuell";
     if (offline) mode = "nicht erreichbar";
@@ -532,6 +540,7 @@ export class HeizplanCard extends HTMLElement {
       return `manuell bis ${at.day === now.day ? "" : `${SHORT[at.day]} `}${clock(at.minute)}`;
     }
     if (away) return "Eco, bis „Abwesend“ aus ist";
+    if (this._isDauerEco(room)) return "Eco, bis „Dauer-Eco“ aus ist";
     const next = nextChange(parsePlan(item), now.day, now.minute, this._value(room.komfort), this._value(room.grund));
     if (!next) return "kein Wechsel";
     return `${next.offset ? `${SHORT[next.day]} ` : ""}${clock(next.minute)} → ${temp(next.temp)}`;
@@ -604,12 +613,13 @@ export class HeizplanCard extends HTMLElement {
     }
   }
 
-  async _toggleAway() {
+  /** Schalter wirken sofort, ohne „Speichern“: genau wie der Schalter in HA selbst. */
+  async _toggle(entity, label) {
     try {
       this._message = null;
-      await this._write("input_boolean.toggle", { entity_id: this._away });
+      await this._write("input_boolean.toggle", { entity_id: entity });
     } catch (error) {
-      this._message = { kind: "error", text: `„Abwesend“ wurde nicht geändert. ${errorText(error)}` };
+      this._message = { kind: "error", text: `„${label}“ wurde nicht geändert. ${errorText(error)}` };
       this._render();
     }
   }
@@ -683,7 +693,8 @@ export class HeizplanCard extends HTMLElement {
     }
     if (act === "back") return this._go({ name: "room", room: room.id });
     if (!this._admin) return; // ab hier wird nur noch bearbeitet
-    if (act === "away") return this._toggleAway();
+    if (act === "away") return this._toggle(this._away, "Abwesend");
+    if (act === "dauer-eco") return this._toggle(room.dauerEco, "Dauer-Eco");
 
     const draft = this._draft(room);
     const day = Number(el.dataset.day);
@@ -907,7 +918,7 @@ export class HeizplanCard extends HTMLElement {
     const tile = (room) => {
       const st = this._status(room);
       const item = this._items?.[room.scheduleId];
-      const bar = item ? this._bar(parsePlan(item)[now.day], { cls: "mini", now: now.minute, labels: false }) : `<div class="bar mini"></div>`;
+      const bar = item ? this._bar(parsePlan(item)[now.day], { cls: `mini${this._isDauerEco(room) ? " paused" : ""}`, now: now.minute, labels: false }) : `<div class="bar mini"></div>`;
       return `<button class="room" data-act="room" data-room="${room.id}" ${item ? "" : "disabled"}>
         <div class="row"><div><strong>${esc(room.name)}</strong><div class="sub">${st.mode} · Soll ${temp(st.soll)}</div></div>
         <span class="ist">${temp(st.ist, 1)}</span></div>${bar}
@@ -935,6 +946,18 @@ export class HeizplanCard extends HTMLElement {
     return `<div class="step">${button(-1, "−", words[0])}<output ${output}>${value}</output>${button(1, "+", words[1])}</div>`;
   }
 
+  /** Nur wenn der Schalter in HA existiert; sonst gibt es Dauer-Eco für diesen Raum nicht. */
+  _rDauerEco(room) {
+    const sw = this._state(room.dauerEco);
+    if (!sw) return "";
+    const on = sw.state === "on";
+    return `<div class="row line"><div><strong>Dauer-Eco</strong><div class="sub">${
+      on ? "Der Plan ruht, der Raum bleibt auf Eco." : "Raum dauerhaft auf Eco, der Plan bleibt erhalten."
+    }</div></div><button class="switch" role="switch" data-act="dauer-eco" aria-label="Dauer-Eco" aria-checked="${on}" ${
+      this._admin && sw.state !== "unavailable" ? "" : "disabled"
+    }><span></span></button></div>`;
+  }
+
   _rRoom() {
     const room = this._room;
     const draft = this._draft(room);
@@ -958,7 +981,7 @@ export class HeizplanCard extends HTMLElement {
       <h2 tabindex="-1">${esc(room.name)}</h2>
       <div class="sub">Ist ${temp(st.ist, 1)} · Soll ${temp(st.soll)} · ${st.mode}${
         Number.isFinite(valve) ? ` · Ventil ${Math.round(valve)} %` : ""
-      }</div>${this._rReadOnly()}
+      }</div>${this._rReadOnly()}${this._rDauerEco(room)}
       ${
         edit
           ? `<div class="seg" role="group" aria-label="Tagesmodus">${Object.entries(modes)

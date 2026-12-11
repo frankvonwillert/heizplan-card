@@ -42,6 +42,7 @@ export function createHass({ admin = true, dark = false } = {}) {
     states[`input_number.heizung_${id}_grundtemperatur`] = { state: "18.0", attributes: limits };
     states[`climate.${id}`] = { state: "heat", attributes: { temperature: 18 + i, current_temperature: 19.4 } };
     states[`sensor.${id}_heizung`] = { state: "54.0", attributes: {} };
+    states[`input_boolean.heizung_${id}_dauer_eco`] = { state: "off", attributes: {} };
     states[`binary_sensor.${id}_overlay`] = { state: "on", attributes: { termination: i === 2 ? "MANUAL" : "TIMER" } };
   });
 

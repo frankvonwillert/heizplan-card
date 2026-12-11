@@ -178,9 +178,32 @@ Object.assign(tests, {
     ok(text().includes("Nur Anzeige"), "Hinweis fehlt");
     for (const a of ["save", "add", "temp", "mode", "block", "add-at", "copy-room"]) ok(!$(`[data-act=${a}]`), `${a} sichtbar`);
     ok(card.shadowRoot.querySelectorAll(".block").length === 21, "Plan fehlt");
+    ok($("[data-act=dauer-eco]").disabled, "Dauer-Eco bedienbar");
     $("[data-act=rooms]").click();
     ok($("[data-act=away]").disabled, "Abwesend bedienbar");
     eq(writes(), []);
+  },
+  "Dauer-Eco schaltet sofort und lässt den Plan in Ruhe": async () => {
+    const { server, $, click, writes, text } = await open();
+    const before = JSON.stringify(server.items.heizplan_studio);
+    eq($("[data-act=dauer-eco]").getAttribute("aria-checked"), "false");
+    await click("[data-act=dauer-eco]");
+    eq(writes(), [{ type: "input_boolean.toggle", entity_id: "input_boolean.heizung_studio_dauer_eco" }]);
+    eq($("[data-act=dauer-eco]").getAttribute("aria-checked"), "true");
+    ok(text().includes("🌙 Dauer-Eco"), "Modus fehlt");
+    eq(JSON.stringify(server.items.heizplan_studio), before, "Plan verändert");
+    await click("[data-act=rooms]");
+    ok(text().includes("bis „Dauer-Eco“ aus ist"), "Hinweis in der Übersicht fehlt");
+    ok($("[data-room=studio] .bar.paused"), "Leiste nicht gedimmt");
+  },
+  "Ohne Schalter in HA kein Dauer-Eco": async () => {
+    const { server, card, $, click } = await open({}, null);
+    const states = { ...server.hass.states };
+    delete states["input_boolean.heizung_studio_dauer_eco"];
+    server.hass = { ...server.hass, states };
+    server.attach(card);
+    await click("[data-room=studio]");
+    ok(!$("[data-act=dauer-eco]"), "Schalter sichtbar");
   },
   "Modus wechseln fragt nach der Vorlage": async () => {
     const { server, click, card } = await open({}, "bibliothek");

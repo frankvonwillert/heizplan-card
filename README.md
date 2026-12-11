@@ -1,7 +1,7 @@
 # Heizplan-Karte für Home Assistant
 
 Dashboard-Karte, um Heizpläne aus Schedule-Helpern (Zeitplan) raumweise anzusehen und zu bearbeiten:
-Raumübersicht, Wochenansicht, Block-Editor, Tag und Raum kopieren, Schalter „Abwesend“.
+Raumübersicht, Wochenansicht, Block-Editor, Tag und Raum kopieren, Schalter „Abwesend“ und „Dauer-Eco“ pro Raum.
 
 Die Karte steuert **keine** Thermostate. Sie ändert nur Helper. Eine eigene Automation muss daraus die
 Solltemperaturen setzen.
@@ -13,7 +13,7 @@ Solltemperaturen setzen.
 GitHub-Konto verbunden sein. Die Ressource wird automatisch eingetragen.
 
 **Von Hand:** `dist/heizplan-card.js` nach `/config/www/` kopieren und unter Einstellungen → Dashboards →
-Ressourcen `/local/heizplan-card.js?v=0.1.0` als JavaScript-Modul eintragen. Bei jedem Update die Zahl hinter
+Ressourcen `/local/heizplan-card.js?v=0.2.0` als JavaScript-Modul eintragen. Bei jedem Update die Zahl hinter
 `?v=` erhöhen, sonst zeigen Geräte bis zu 31 Tage die alte Version.
 
 ## Konfiguration
@@ -41,8 +41,12 @@ Aus `id` werden die Entitäten abgeleitet. Jede lässt sich pro Raum überschrei
 | `climate` | `climate.<id>` | Anzeige Ist und Soll |
 | `valve` | `sensor.<id>_heizung` | Anzeige Ventilöffnung |
 | `overlay` | `binary_sensor.<id>_overlay` | Anzeige „manuell“: an und `termination` ist nicht `TIMER` |
+| `eco_switch` | `input_boolean.heizung_<id>_dauer_eco` | Schalter „Dauer-Eco“; fehlt der Helper, zeigt die Karte keinen Schalter |
 
 Für die ganze Karte: `title` und `away_entity` (Standard `input_boolean.heizung_abwesend`).
+
+„Dauer-Eco“ ändert den Zeitplan nicht. Die Automation muss den Schalter auswerten: an = Raum auf Eco-Temperatur,
+egal was der Plan sagt.
 
 Ein Block kann in seinen Zusatzdaten `temperatur` enthalten. Dieser Wert ersetzt dort die Komforttemperatur.
 
@@ -55,7 +59,7 @@ Farben lassen sich im Theme mit `heizplan-komfort`, `heizplan-sonder` und `heizp
 
 ## So wird gespeichert
 
-1. Änderungen landen in einem Entwurf im Browser. Nur „Abwesend“ schaltet sofort.
+1. Änderungen landen in einem Entwurf im Browser. Nur „Abwesend“ und „Dauer-Eco“ schalten sofort.
 2. „Speichern“ liest den Zeitplan frisch. Wurde er seit dem Öffnen woanders geändert, schreibt die Karte nichts und fragt nach.
 3. `schedule/update` ersetzt den ganzen Helper. Die Karte sendet darum immer Name, Icon und alle 7 Tage samt Zusatzdaten.
 4. Sie liest den Zeitplan zurück, vergleicht ihn und schreibt danach nur geänderte Temperaturen.
