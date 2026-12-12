@@ -10,7 +10,7 @@
  * mit 7 Tagen (Index 0 = Montag), jeder Tag ein sortiertes Array {from, to, data?}.
  */
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 /* ------------------------------------------------------------------ 1. Logik */
 
@@ -320,7 +320,7 @@ button.block:focus-visible{z-index:2}
 /* ------------------------------------------------------------------ 3. Karte */
 
 /** Die einzigen Schreibzugriffe der Karte. Insbesondere nie climate.* oder tado.*. */
-const ALLOWED_WRITES = ["schedule/update", "input_number.set_value", "input_boolean.toggle"];
+const ALLOWED_WRITES = ["schedule/update", "input_number.set_value", "input_boolean.toggle", "input_button.press"];
 
 /** Entwürfe überleben so einen Wechsel des Dashboard-Tabs (nicht das Neuladen der Seite). */
 const DRAFTS = new Map();
@@ -355,6 +355,7 @@ export class HeizplanCard extends HTMLElement {
     }
     this._title = config.title ?? "Heizplan";
     this._away = config.away_entity || "input_boolean.heizung_abwesend";
+    this._resumeAll = config.resume_all_entity || "input_button.heizung_alle_plan_fortsetzen";
     const seen = new Set();
     this._rooms = config.rooms.map((r) => {
       if (!r || !/^[a-z0-9_]+$/.test(r.id || "")) {
@@ -375,9 +376,10 @@ export class HeizplanCard extends HTMLElement {
         valve: r.valve || `sensor.${r.id}_heizung`,
         overlay: r.overlay || `binary_sensor.${r.id}_overlay`,
         dauerEco: r.eco_switch || `input_boolean.heizung_${r.id}_dauer_eco`,
+        resume: r.resume_button || `input_button.heizung_${r.id}_plan_fortsetzen`,
       };
     });
-    this._watched = [this._away, ...this._rooms.flatMap((r) => [r.schedule, r.komfort, r.grund, r.climate, r.valve, r.overlay, r.dauerEco])];
+    this._watched = [this._away, this._resumeAll, ...this._rooms.flatMap((r) => [r.schedule, r.komfort, r.grund, r.climate, r.valve, r.overlay, r.dauerEco, r.resume])];
     this._screen = { name: "rooms" };
     this._render();
   }
@@ -528,17 +530,25 @@ export class HeizplanCard extends HTMLElement {
     };
   }
 
+  /** Die Automation überschreibt manuelle Werte beim nächsten Ereignis des Zeitplans. */
+  _manualUntil(room) {
+    const event = this._state(room.schedule)?.attributes.next_event;
+    if (!event) return "bis auf Weiteres";
+    const now = this._now();
+    const at = localTime(new Date(event), this._hass.config?.time_zone);
+    return `bis ${at.day === now.day ? "" : `${SHORT[at.day]} `}${clock(at.minute)}`;
+  }
+
+  /** „Zurück zum Plan“ geht nur, wenn der Knopf-Helper in HA existiert (die Automation reagiert darauf). */
+  _canResume(entity) {
+    return this._admin && !!this._state(entity) && this._state(entity).state !== "unavailable";
+  }
+
   _nextText(room, away) {
     const item = this._items?.[room.scheduleId];
     if (!item) return this._items ? "Zeitplan nicht gefunden" : "Zeitplan wird geladen …";
     const now = this._now();
-    if (this._isManual(room)) {
-      // Die Automation überschreibt manuelle Werte beim nächsten Ereignis des Helpers.
-      const event = this._state(room.schedule)?.attributes.next_event;
-      if (!event) return "manuell bis auf Weiteres";
-      const at = localTime(new Date(event), this._hass.config?.time_zone);
-      return `manuell bis ${at.day === now.day ? "" : `${SHORT[at.day]} `}${clock(at.minute)}`;
-    }
+    if (this._isManual(room)) return `manuell ${this._manualUntil(room)}`;
     if (away) return "Eco, bis „Abwesend“ aus ist";
     if (this._isDauerEco(room)) return "Eco, bis „Dauer-Eco“ aus ist";
     const next = nextChange(parsePlan(item), now.day, now.minute, this._value(room.komfort), this._value(room.grund));
@@ -611,6 +621,18 @@ export class HeizplanCard extends HTMLElement {
       this._refreshDrafts();
       this._render();
     }
+  }
+
+  /** Knopf drücken: die Automation setzt den Raum sofort auf den Planwert. Die Karte stellt nichts selbst. */
+  async _resume(entity, label) {
+    try {
+      this._message = null;
+      await this._write("input_button.press", { entity_id: entity });
+      this._message = { kind: "info", text: `${label}: Plan wird übernommen. Tado meldet den neuen Wert nach wenigen Sekunden.` };
+    } catch (error) {
+      this._message = { kind: "error", text: `„Zurück zum Plan“ hat nicht geklappt. ${errorText(error)}` };
+    }
+    this._render();
   }
 
   /** Schalter wirken sofort, ohne „Speichern“: genau wie der Schalter in HA selbst. */
@@ -695,6 +717,8 @@ export class HeizplanCard extends HTMLElement {
     if (!this._admin) return; // ab hier wird nur noch bearbeitet
     if (act === "away") return this._toggle(this._away, "Abwesend");
     if (act === "dauer-eco") return this._toggle(room.dauerEco, "Dauer-Eco");
+    if (act === "resume") return this._resume(room.resume, room.name);
+    if (act === "resume-all") return this._resume(this._resumeAll, "Alle Räume");
 
     const draft = this._draft(room);
     const day = Number(el.dataset.day);
@@ -911,6 +935,12 @@ export class HeizplanCard extends HTMLElement {
     return this._admin ? "" : `<div class="note"><strong>Nur Anzeige.</strong> Den Heizplan kann nur ein Administrator ändern.</div>`;
   }
 
+  _rResumeAll() {
+    const count = this._rooms.filter((r) => this._isManual(r)).length;
+    if (!count || !this._canResume(this._resumeAll)) return "";
+    return `<div class="acts"><button class="pri" data-act="resume-all">Alle zurück zum Plan (${count})</button></div>`;
+  }
+
   _rRooms() {
     const away = this._state(this._away);
     const now = this._now();
@@ -927,7 +957,7 @@ export class HeizplanCard extends HTMLElement {
     return `<div class="row"><div><h2 tabindex="-1">${esc(this._title)}</h2><div class="sub">Abwesend: überall Eco</div></div>
       <button class="switch" role="switch" data-act="away" aria-label="Abwesend" aria-checked="${away?.state === "on"}" ${
         this._admin && away && away.state !== "unavailable" ? "" : "disabled"
-      }><span></span></button></div>${this._rReadOnly()}${this._rMessage()}
+      }><span></span></button></div>${this._rReadOnly()}${this._rResumeAll()}${this._rMessage()}
       ${floors
         .map(
           (f) =>
@@ -944,6 +974,12 @@ export class HeizplanCard extends HTMLElement {
       `<button ${attrs} data-dir="${dir}" aria-label="${label} ${word}" ${disabled ? "disabled" : ""}>${sign}</button>`;
     const words = attrs.includes('"edge"') ? ["früher", "später"] : ["kälter", "wärmer"];
     return `<div class="step">${button(-1, "−", words[0])}<output ${output}>${value}</output>${button(1, "+", words[1])}</div>`;
+  }
+
+  _rManual(room, st) {
+    if (!this._isManual(room)) return "";
+    const button = this._canResume(room.resume) ? `<div class="acts"><button class="pri" data-act="resume">Zurück zum Plan</button></div>` : "";
+    return `<div class="note"><strong>✋ Manuell verstellt</strong> auf ${temp(st.soll)}, ${this._manualUntil(room)}.${button}</div>`;
   }
 
   /** Nur wenn der Schalter in HA existiert; sonst gibt es Dauer-Eco für diesen Raum nicht. */
@@ -981,7 +1017,7 @@ export class HeizplanCard extends HTMLElement {
       <h2 tabindex="-1">${esc(room.name)}</h2>
       <div class="sub">Ist ${temp(st.ist, 1)} · Soll ${temp(st.soll)} · ${st.mode}${
         Number.isFinite(valve) ? ` · Ventil ${Math.round(valve)} %` : ""
-      }</div>${this._rReadOnly()}${this._rDauerEco(room)}
+      }</div>${this._rReadOnly()}${this._rManual(room, st)}${this._rDauerEco(room)}
       ${
         edit
           ? `<div class="seg" role="group" aria-label="Tagesmodus">${Object.entries(modes)

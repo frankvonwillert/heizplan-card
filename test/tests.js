@@ -176,7 +176,7 @@ Object.assign(tests, {
   "Nicht-Admins: nur Anzeige": async () => {
     const { $, card, text, writes } = await open({ admin: false });
     ok(text().includes("Nur Anzeige"), "Hinweis fehlt");
-    for (const a of ["save", "add", "temp", "mode", "block", "add-at", "copy-room"]) ok(!$(`[data-act=${a}]`), `${a} sichtbar`);
+    for (const a of ["save", "add", "temp", "mode", "block", "add-at", "copy-room", "resume-all"]) ok(!$(`[data-act=${a}]`), `${a} sichtbar`);
     ok(card.shadowRoot.querySelectorAll(".block").length === 21, "Plan fehlt");
     ok($("[data-act=dauer-eco]").disabled, "Dauer-Eco bedienbar");
     $("[data-act=rooms]").click();
@@ -204,6 +204,37 @@ Object.assign(tests, {
     server.attach(card);
     await click("[data-room=studio]");
     ok(!$("[data-act=dauer-eco]"), "Schalter sichtbar");
+  },
+  "Zurück zum Plan: Knopf nur bei manuellem Raum, drückt nur den Helper": async () => {
+    const { server, $, click, writes, text } = await open({}, "bibliothek");
+    ok(text().includes("Manuell verstellt"), "Hinweis fehlt");
+    await click("[data-act=resume]");
+    eq(writes(), [{ type: "input_button.press", entity_id: "input_button.heizung_bibliothek_plan_fortsetzen" }]);
+    ok(text().includes("Plan wird übernommen"), "Rückmeldung fehlt");
+    await click("[data-act=rooms]");
+    await click("[data-room=studio]");
+    ok(!$("[data-act=resume]"), "Knopf bei nicht manuellem Raum");
+  },
+  "Alle zurück zum Plan nur, wenn ein Raum manuell ist": async () => {
+    const { server, $, click, writes, text } = await open({}, null);
+    ok(text().includes("Alle zurück zum Plan (1)"), "Sammelknopf fehlt");
+    await click("[data-act=resume-all]");
+    eq(writes(), [{ type: "input_button.press", entity_id: "input_button.heizung_alle_plan_fortsetzen" }]);
+    server.setState("binary_sensor.bibliothek_overlay", "on", { termination: "TIMER" });
+    ok(!$("[data-act=resume-all]"), "Sammelknopf ohne manuellen Raum");
+  },
+  "Ohne Knopf-Helper kein Zurück-Knopf": async () => {
+    const { server, card, $, click } = await open({}, null);
+    const states = { ...server.hass.states };
+    delete states["input_button.heizung_alle_plan_fortsetzen"];
+    delete states["input_button.heizung_bibliothek_plan_fortsetzen"];
+    server.hass = { ...server.hass, states };
+    server.attach(card);
+    await tick();
+    ok(!$("[data-act=resume-all]"), "Sammelknopf sichtbar");
+    await click("[data-room=bibliothek]");
+    ok(!$("[data-act=resume]"), "Knopf sichtbar");
+    ok($("ha-card").textContent.includes("Manuell verstellt"), "Hinweis fehlt trotzdem");
   },
   "Modus wechseln fragt nach der Vorlage": async () => {
     const { server, click, card } = await open({}, "bibliothek");

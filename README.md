@@ -1,7 +1,7 @@
 # Heizplan-Karte für Home Assistant
 
 Dashboard-Karte, um Heizpläne aus Schedule-Helpern (Zeitplan) raumweise anzusehen und zu bearbeiten:
-Raumübersicht, Wochenansicht, Block-Editor, Tag und Raum kopieren, Schalter „Abwesend“ und „Dauer-Eco“ pro Raum.
+Raumübersicht, Wochenansicht, Block-Editor, Tag und Raum kopieren, Schalter „Abwesend“ und „Dauer-Eco“ pro Raum, Knopf „Zurück zum Plan“ bei manuell verstellten Räumen.
 
 Die Karte steuert **keine** Thermostate. Sie ändert nur Helper. Eine eigene Automation muss daraus die
 Solltemperaturen setzen.
@@ -13,7 +13,7 @@ Solltemperaturen setzen.
 GitHub-Konto verbunden sein. Die Ressource wird automatisch eingetragen.
 
 **Von Hand:** `dist/heizplan-card.js` nach `/config/www/` kopieren und unter Einstellungen → Dashboards →
-Ressourcen `/local/heizplan-card.js?v=0.2.0` als JavaScript-Modul eintragen. Bei jedem Update die Zahl hinter
+Ressourcen `/local/heizplan-card.js?v=0.3.0` als JavaScript-Modul eintragen. Bei jedem Update die Zahl hinter
 `?v=` erhöhen, sonst zeigen Geräte bis zu 31 Tage die alte Version.
 
 ## Konfiguration
@@ -42,11 +42,14 @@ Aus `id` werden die Entitäten abgeleitet. Jede lässt sich pro Raum überschrei
 | `valve` | `sensor.<id>_heizung` | Anzeige Ventilöffnung |
 | `overlay` | `binary_sensor.<id>_overlay` | Anzeige „manuell“: an und `termination` ist nicht `TIMER` |
 | `eco_switch` | `input_boolean.heizung_<id>_dauer_eco` | Schalter „Dauer-Eco“; fehlt der Helper, zeigt die Karte keinen Schalter |
+| `resume_button` | `input_button.heizung_<id>_plan_fortsetzen` | Knopf „Zurück zum Plan“; fehlt der Helper, gibt es keinen Knopf |
 
-Für die ganze Karte: `title` und `away_entity` (Standard `input_boolean.heizung_abwesend`).
+Für die ganze Karte: `title`, `away_entity` (Standard `input_boolean.heizung_abwesend`) und `resume_all_entity`
+(Standard `input_button.heizung_alle_plan_fortsetzen`, Knopf „Alle zurück zum Plan“).
 
 „Dauer-Eco“ ändert den Zeitplan nicht. Die Automation muss den Schalter auswerten: an = Raum auf Eco-Temperatur,
-egal was der Plan sagt.
+egal was der Plan sagt. Ebenso „Zurück zum Plan“: Die Karte drückt nur den Knopf-Helper, die Automation setzt
+den Raum dann sofort auf den Planwert und beendet dabei eine manuelle Verstellung.
 
 Ein Block kann in seinen Zusatzdaten `temperatur` enthalten. Dieser Wert ersetzt dort die Komforttemperatur.
 
@@ -59,12 +62,13 @@ Farben lassen sich im Theme mit `heizplan-komfort`, `heizplan-sonder` und `heizp
 
 ## So wird gespeichert
 
-1. Änderungen landen in einem Entwurf im Browser. Nur „Abwesend“ und „Dauer-Eco“ schalten sofort.
+1. Änderungen landen in einem Entwurf im Browser. Nur „Abwesend“, „Dauer-Eco“ und „Zurück zum Plan“ wirken sofort.
 2. „Speichern“ liest den Zeitplan frisch. Wurde er seit dem Öffnen woanders geändert, schreibt die Karte nichts und fragt nach.
 3. `schedule/update` ersetzt den ganzen Helper. Die Karte sendet darum immer Name, Icon und alle 7 Tage samt Zusatzdaten.
 4. Sie liest den Zeitplan zurück, vergleicht ihn und schreibt danach nur geänderte Temperaturen.
 
-Erlaubt sind im Code genau drei Schreibzugriffe: `schedule/update`, `input_number.set_value`, `input_boolean.toggle`.
+Erlaubt sind im Code genau vier Schreibzugriffe: `schedule/update`, `input_number.set_value`, `input_boolean.toggle`,
+`input_button.press`.
 
 ## Entwicklung
 

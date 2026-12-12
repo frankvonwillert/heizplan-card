@@ -35,7 +35,10 @@ export function createHass({ admin = true, dark = false } = {}) {
   const hooks = {}; // Tests: hooks.before(type) kann eine Promise oder einen Fehler liefern
   let card = null;
   const limits = { min: 5, max: 25, step: 0.5 };
-  const states = { "input_boolean.heizung_abwesend": { state: "off", attributes: {} } };
+  const states = {
+    "input_boolean.heizung_abwesend": { state: "off", attributes: {} },
+    "input_button.heizung_alle_plan_fortsetzen": { state: "unknown", attributes: {} },
+  };
   ROOMS.forEach(({ id }, i) => {
     states[`schedule.heizplan_${id}`] = { state: i === 1 ? "on" : "off", attributes: { next_event: "2026-12-10T16:00:00+01:00" } };
     states[`input_number.heizung_${id}_komforttemperatur`] = { state: "21.0", attributes: limits };
@@ -43,6 +46,7 @@ export function createHass({ admin = true, dark = false } = {}) {
     states[`climate.${id}`] = { state: "heat", attributes: { temperature: 18 + i, current_temperature: 19.4 } };
     states[`sensor.${id}_heizung`] = { state: "54.0", attributes: {} };
     states[`input_boolean.heizung_${id}_dauer_eco`] = { state: "off", attributes: {} };
+    states[`input_button.heizung_${id}_plan_fortsetzen`] = { state: "unknown", attributes: {} };
     states[`binary_sensor.${id}_overlay`] = { state: "on", attributes: { termination: i === 2 ? "MANUAL" : "TIMER" } };
   });
 
